@@ -232,13 +232,79 @@ export default {
     },
 
 
-    saveRecordedStream( stream, user ) {
+  async saveRecordedStream( stream, user ) {
         let blob = new Blob( stream, { type: 'video/webm' } );
+        let title = `${ user }-${ moment().unix() }-record.webm`;
+       
+        // Step 1: Create video entry in Bunny via backend
+         let videoId, signature, expireTime, libraryId;
+        try {
+            const createRes = await fetch( "http://localhost:3000/video-upload-url", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify( { title } )
+            } );
+            if ( !createRes.ok ) {
+                const errText = await createRes.text();
+                console.error( "[saveRecordedStream] Failed to create video entry", errText );
+                return;
+            }
+            const { data } = await createRes.json();
+            videoId = data.videoId || data.guid || data.id;
+             signature = data.AuthorizationSignature;
+            expireTime = data.AuthorizationExpire;
+             libraryId = data.LibraryId;
+            if ( !videoId ) {
+                return;
+            }
+           
+        } catch ( err ) {
+            return;
+        }
 
-        let file = new File( [blob], `${ user }-${ moment().unix() }-record.webm` );
 
-        saveAs( file );
+        // Step 3: Upload to Bunny using tus-js-client
+        try {
+           
+            const upload = new tus.Upload( blob, {
+                endpoint: "https://video.bunnycdn.com/tusupload",
+                retryDelays: [ 0, 3000, 5000, 10000, 20000, 60000 ],
+                headers: {
+                    AuthorizationSignature: signature,
+                    AuthorizationExpire: expireTime,
+                    VideoId: videoId,
+                    LibraryId: libraryId,
+                },
+                metadata: {
+                    filetype: blob.type,
+                    title: title,
+                },
+                onError: function ( error ) {
+                    console.error( "[saveRecordedStream] Upload failed:", error );
+                    
+                },
+                onProgress: function ( bytesUploaded, bytesTotal ) {
+                    const percentage = ( ( bytesUploaded / bytesTotal ) * 100 ).toFixed( 2 );
+                   
+                },
+                onSuccess: function () {
+                    console.log( "[saveRecordedStream] Upload finished:", upload.url );
+                    alert( 'Recording upload completed.' );
+                }
+            } );
+
+            upload.findPreviousUploads().then( function ( previousUploads ) {
+                if ( previousUploads.length ) {
+                    upload.resumeFromPreviousUpload( previousUploads[0] );
+                }
+                upload.start(); // Start upload
+            } );
+        } catch ( err ) {
+            console.error( "[saveRecordedStream] tus-js-client error:", err );
+            
+        }
     },
+
 
 
     toggleModal( id, show ) {
