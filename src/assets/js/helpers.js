@@ -239,7 +239,7 @@ export default {
         // Step 1: Create video entry in Bunny via backend
          let videoId, signature, expireTime, libraryId;
         try {
-            const createRes = await fetch( "http://localhost:3000/video-upload-url", {
+            const createRes = await fetch( "https://meet.swastibharat.com/video-upload-url", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify( { title } )
